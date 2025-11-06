@@ -1,0 +1,39 @@
+# backend/app/main.py
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+# taxcalc import (install: pip install taxcalc)
+from taxcalc import Policy, Records, Calculator
+
+app = FastAPI()
+
+class ReturnInput(BaseModel):
+    tax_year: int
+    AGI: float
+    wages: float
+    filing_status: str  # 'single','married'
+    dependents: int
+
+@app.post("/api/v1/returns/calc")
+def calc_return(payload: ReturnInput):
+    try:
+        # NOTE: Tax-Calculator expects Records and Policy objects with microdata
+        # This example is illustrative: create a minimal Records-like input programmatically
+        pol = Policy()
+        pol.set_year(payload.tax_year)
+        # Build a tiny Records structure (this is simplified — real usage requires more fields)
+        recs_dict = {
+            'RECID': [1],
+            'e00200': [payload.wages],  # wages
+            'c00100': [payload.AGI],
+            'MARS': [1 if payload.filing_status=='single' else 2], # simplified
+            'XTOT': [payload.dependents]
+        }
+        recs = Records(data=recs_dict)
+        calc = Calculator(policy=pol, records=recs)
+        calc.calc_all()
+        # Example outputs
+        total_tax = float(calc.records.combined_tax[0])
+        refundable = float(calc.records.tax_after_credits[0])
+        return {"tax_year": payload.tax_year, "total_tax": total_tax, "tax_after_credits": refundable}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
